@@ -1,5 +1,5 @@
-import { RestClientV5 } from 'bybit-api';
 import { Table } from 'console-table-printer';
+import { bybitRest } from './bybit';
 
 export interface TrackedPosition {
     ticker: string;
@@ -15,12 +15,6 @@ interface ScorePayload {
     side?: string;
     score?: number | string;
 }
-
-const client = new RestClientV5({
-    key: process.env.BYBIT_API_KEY,
-    secret: process.env.BYBIT_API_SECRET,
-    testnet: false,
-});
 
 class PositionManager {
     private positions: TrackedPosition[] = [];
@@ -137,7 +131,7 @@ class PositionManager {
         const time = new Date().toLocaleTimeString('ru-RU');
 
         try {
-            const response = await client.getPositionInfo({
+            const response = await bybitRest.getPositionInfo({
                 category: 'linear',
                 settleCoin: 'USDT',
                 limit: 200,
