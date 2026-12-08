@@ -45,3 +45,17 @@ export  function initBybitWs(): void {
         console.error('❌ Ошибка Bybit WebSocket:', err);
     });
 }
+let apiQueue: Promise<unknown> = Promise.resolve();
+const API_DELAY_MS = 180; // ~5.5 запросов в секунду — комфортно для Bybit
+
+export function enqueueBybit<T>(task: () => Promise<T>): Promise<T> {
+    const next = apiQueue.then(async () => {
+        const result = await task();
+        await new Promise((resolve) => setTimeout(resolve, API_DELAY_MS));
+        return result;
+    });
+
+    // Не даём ошибке в одной задаче сломать всю цепочку очереди
+    apiQueue = next.catch(() => {});
+    return next;
+}

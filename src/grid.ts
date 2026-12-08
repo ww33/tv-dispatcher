@@ -1,6 +1,7 @@
-import { bybitRest } from './bybit';
+import { bybitRest, enqueueBybit } from './bybit';
 import { instruments } from './instruments';
 import { SymbolGridState, TrancheState, WebhookPayload } from './types';
+import { playSound } from './sound';
 
 const STEP_USDT = Number(process.env.GRID_STEP_USDT ?? 10);
 const ALLOWED_SYMBOLS = new Set(
@@ -66,6 +67,7 @@ class GridEngine {
             ]);
 
             if (posRes.retCode !== 0 || ordRes.retCode !== 0) {
+                playSound('ERROR');
                 console.error(`[${time}] ❌ Ошибка восстановления состояния: ${posRes.retMsg} | ${ordRes.retMsg}`);
                 return;
             }
@@ -143,6 +145,7 @@ class GridEngine {
                 `[${time}] 🔄 Восстановление сетки завершено: активных тейков = ${restoredTp}, ждущих лимиток = ${restoredEntry}`
             );
         } catch (err) {
+            playSound('ERROR');
             console.error(`[${time}] ❌ Сетевая ошибка при восстановлении сетки:`, err);
         }
     }
@@ -197,22 +200,26 @@ class GridEngine {
 
     // Полный сброс: отмена всех ордеров и закрытие остатка позиции по рынку
     public async resetAll(symbol: string, reason: string): Promise<void> {
+        playSound('ERROR');
         console.log(`🛑 [${symbol}] RESET_ALL (${reason})`);
-        await bybitRest.cancelAllOrders({ category: 'linear', symbol });
+        await enqueueBybit(() => bybitRest.cancelAllOrders({ category: 'linear', symbol }));
 
         const posRes = await bybitRest.getPositionInfo({ category: 'linear', symbol });
         const pos = posRes.result?.list?.find((p) => Number(p.size) > 0);
         if (pos) {
             const closeSide = pos.side === 'Buy' ? 'Sell' : 'Buy';
-            await bybitRest.submitOrder({
-                category: 'linear',
-                symbol,
-                side: closeSide,
-                orderType: 'Market',
-                qty: pos.size,
-                reduceOnly: true,
-                positionIdx: 0,
-            });
+
+            await enqueueBybit(() =>
+                bybitRest.submitOrder({
+                    category: 'linear',
+                    symbol,
+                    side: closeSide,
+                    orderType: 'Market',
+                    qty: pos.size,
+                    reduceOnly: true,
+                    positionIdx: 0,
+                })
+            );
             console.log(`💥 [${symbol}] Позиция ${pos.size} закрыта по рынку`);
         }
 
@@ -241,6 +248,7 @@ class GridEngine {
             const fillQty = String(ord.cumExecQty || ord.qty);
 
             if (kind === 'E') {
+                playSound('ENTRY');
                 console.log(`✅ [${symbol}] Вход Ур.${level} исполнен @ ${fillPrice} (qty=${fillQty})`);
                 grid.activeEntry = null;
                 grid.lastPrice = fillPrice;
@@ -278,6 +286,7 @@ class GridEngine {
                 // 2. Сразу внутри свечи ставим следующую лимитку на вход глубже
                 await this.reconcileEntryOrder(grid);
             } else if (kind === 'T') {
+                playSound('TP');
                 console.log(`💰 [${symbol}] Тейк Ур.${level} исполнен @ ${fillPrice}`);
                 grid.lastPrice = fillPrice;
                 const tr = grid.tranches.get(level);
@@ -304,11 +313,12 @@ class GridEngine {
         try {
             if (!grid.canEnter || grid.dir === 0 || grid.levels.length < 10) {
                 if (grid.activeEntry) {
-                    await bybitRest.cancelOrder({
+                    await enqueueBybit(() =>
+                    bybitRest.cancelOrder({
                         category: 'linear',
                         symbol: grid.symbol,
                         orderLinkId: grid.activeEntry.orderLinkId,
-                    });
+                    }))
                     grid.activeEntry = null;
                     console.log(`❌ [${grid.symbol}] Активная лимитка снята (режим Сушка/Стоп)`);
                 }
@@ -373,17 +383,19 @@ class GridEngine {
             const entrySide = grid.dir === 1 ? 'Buy' : 'Sell';
             const linkId = `EG_L${targetLevel}_E_${Date.now().toString().slice(-6)}`;
 
-            const res = await bybitRest.submitOrder({
-                category: 'linear',
-                symbol: grid.symbol,
-                side: entrySide,
-                orderType: 'Limit',
-                qty: qtyStr,
-                price: priceStr,
-                timeInForce: 'GTC',
-                positionIdx: 0,
-                orderLinkId: linkId,
-            });
+            const res = await enqueueBybit(() =>
+                bybitRest.submitOrder({
+                    category: 'linear',
+                    symbol: grid.symbol,
+                    side: entrySide,
+                    orderType: 'Limit',
+                    qty: qtyStr,
+                    price: priceStr,
+                    timeInForce: 'GTC',
+                    positionIdx: 0,
+                    orderLinkId: linkId,
+                })
+            );
 
             if (res.retCode === 0) {
                 grid.activeEntry = { level: targetLevel, price: Number(priceStr), qty: qtyStr, orderLinkId: linkId };

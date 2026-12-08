@@ -23,6 +23,13 @@ class PositionManager {
     public getAll(): TrackedPosition[] {
         return this.positions;
     }
+    public getPnlMap(): Map<string, number> {
+        const map = new Map<string, number>();
+        for (const p of this.positions) {
+            map.set(p.ticker.toUpperCase(), Number(p.pnl ?? 0));
+        }
+        return map;
+    }
 
     /**
      * Выводит текущие позиции в консоль в виде цветной таблицы
@@ -113,7 +120,7 @@ class PositionManager {
         this.isScheduled = true;
 
         const now = new Date();
-        const msUntilNextMinute = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
+        const msUntilNextMinute = (180 - now.getSeconds()) * 1000 - now.getMilliseconds();
         const secondsLeft = Math.ceil(msUntilNextMinute / 1000);
 
         console.log(`⏳ До обновления позиций ${secondsLeft} секунд`);
@@ -195,7 +202,7 @@ class PositionManager {
                 }
             }
 
-            this.printTable('Синхронизация с Bybit');
+            //this.printTable('Синхронизация с Bybit');
         } catch (error) {
             console.error(`[${time}] ❌ Сетевая ошибка при запросе позиций:`, error);
         }
