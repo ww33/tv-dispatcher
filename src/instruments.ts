@@ -7,6 +7,7 @@ export interface InstrumentSpec {
     qtyStep: number;
     qtyDecimals: number;
     minOrderQty: number;
+    minNotionalValue: number;
 }
 
 class InstrumentCache {
@@ -36,6 +37,7 @@ class InstrumentCache {
 
         const tickStr = info.priceFilter.tickSize;
         const stepStr = info.lotSizeFilter.qtyStep;
+        const minNotional = Number(info.lotSizeFilter.minNotionalValue || 5);
 
         const spec: InstrumentSpec = {
             symbol: cleanSymbol,
@@ -44,11 +46,12 @@ class InstrumentCache {
             qtyStep: Number(stepStr),
             qtyDecimals: this.countDecimals(stepStr),
             minOrderQty: Number(info.lotSizeFilter.minOrderQty),
+            minNotionalValue: minNotional > 0 ? minNotional : 5,
         };
 
         this.cache.set(cleanSymbol, spec);
         console.log(
-            `📏 Спецификация ${cleanSymbol}: tickSize=${tickStr}, qtyStep=${stepStr}, minQty=${spec.minOrderQty}`
+            `📏 Спецификация ${cleanSymbol}: tickSize=${tickStr}, qtyStep=${stepStr}, minQty=${spec.minOrderQty}, minNotional=${spec.minNotionalValue}$`
         );
         return spec;
     }
@@ -60,15 +63,22 @@ class InstrumentCache {
         return rounded.toFixed(spec.priceDecimals);
     }
 
-    // Расчёт объёма в контрактах из фиксированной суммы в USDT
+    // Расчёт объёма в контрактах из фиксированной суммы в USDT с учётом minNotionalValue
     public async calcQty(symbol: string, usdtAmount: number, price: number): Promise<string> {
         const spec = await this.getSpec(symbol);
         const rawQty = usdtAmount / price;
-        // Округляем вниз до кратного qtyStep, чтобы не превысить заданный бюджет
+
+        // 1. Округляем вниз до кратного qtyStep
         let stepped = Math.floor(rawQty / spec.qtyStep) * spec.qtyStep;
         if (stepped < spec.minOrderQty) {
             stepped = spec.minOrderQty;
         }
+
+        // 2. Если итоговый номинал меньше минимально разрешённого биржей — поднимаем на шаг вверх
+        while (stepped * price < spec.minNotionalValue) {
+            stepped += spec.qtyStep;
+        }
+
         return stepped.toFixed(spec.qtyDecimals);
     }
 }
