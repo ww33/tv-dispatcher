@@ -48,8 +48,11 @@ export class CloseMarket {
             this.lastStops.set(symbol, formattedSlNum);
             console.log(`🛡️ [${symbol}] Страховочный стоп (MarkPrice) установлен @ ${slPriceStr}`);
         } else if (res.retCode === 34040) {
-            // Код 34040 на Bybit означает "not modified" (такой стоп уже стоит)
+            // Код 34040: такой стоп уже стоит на бирже
             this.lastStops.set(symbol, formattedSlNum);
+        } else if (res.retCode === 10001) {
+            // Код 10001: позиция на бирже уже нулевая (закрылась ранее) — молча сбрасываем кэш
+            this.clearStopCache(symbol);
         } else {
             console.error(`❌ [${symbol}] Ошибка установки стопа (${res.retCode}): ${res.retMsg}`);
         }

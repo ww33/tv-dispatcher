@@ -2,6 +2,7 @@ import { bybitRest, enqueueBybit } from './bybit';
 import { instruments } from './instruments';
 import { SymbolGridState, TrancheState, WebhookPayload } from './types';
 import { playSound } from './sound';
+import { closeMarket } from './closeMarket';
 
 const STEP_USDT = Number(process.env.GRID_STEP_USDT ?? 10);
 const ALLOWED_SYMBOLS = new Set(
@@ -21,6 +22,13 @@ class GridEngine {
 
     private isAllowed(symbol: string): boolean {
         return  true//ALLOWED_SYMBOLS.has(symbol); TODO
+    }
+
+    private hasOpenTranches(grid: SymbolGridState): boolean {
+        for (const tr of grid.tranches.values()) {
+            if (tr.isOpen) return true;
+        }
+        return false;
     }
 
     private getOrCreateGrid(symbol: string): SymbolGridState {
@@ -267,6 +275,9 @@ class GridEngine {
                 console.log(
                     `[${time}] 🎯 [${symbol}] Восстановлен пропущенный тейк Ур.${targetLevel} (${qtyStr}) @ ${tpPriceStr}`
                 );
+            } else if (submitRes.retMsg?.includes('truncated to zero')) {
+                // Весь объём позиции уже зарезервирован в закрывающих ордерах на бирже
+                console.log(`[${time}] ℹ️ [${symbol}] Весь объём позиции уже покрыт ордерами на бирже`);
             } else {
                 console.error(`[${time}] ❌ [${symbol}] Не удалось восстановить тейк: ${submitRes.retMsg}`);
             }
@@ -318,6 +329,9 @@ class GridEngine {
             grid.levels = data.levels;
 
             await this.reconcileEntryOrder(grid);
+            if (this.hasOpenTranches(grid) && grid.dir !== 0 && grid.levels.length >= 10) {
+                await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[9], grid.step);
+            }
         }
     }
 
@@ -404,6 +418,9 @@ class GridEngine {
                         tr.tpOrderLinkId = tpLinkId;
                     }
                     console.log(`🎯 [${symbol}] Выставлен жёсткий тейк Ур.${level}->${level - 1} @ ${tpPriceStr}`);
+                    if (grid.dir !== 0 && grid.levels.length >= 10) {
+                        await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[9], grid.step);
+                    }
                 }
 
                 // 2. Сразу внутри свечи ставим следующую лимитку на вход глубже
