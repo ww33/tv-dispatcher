@@ -73,13 +73,14 @@ class GridEngine {
             }
 
             // 1. Собираем открытые позиции по монетам (для определения направления и средней цены входа)
-            const posMap = new Map<string, { dir: 1 | -1; avgPrice: number }>();
+            const posMap = new Map<string, { dir: 1 | -1; avgPrice: number; size: number }>();
             for (const p of posRes.result?.list ?? []) {
                 if (Number(p.size) > 0) {
                     const sym = this.normalizeSymbol(p.symbol);
                     posMap.set(sym, {
                         dir: p.side === 'Buy' ? 1 : -1,
                         avgPrice: Number(p.avgPrice),
+                        size: Number(p.size),
                     });
                     this.configuredLeverage.add(sym);
                 }
@@ -144,9 +145,131 @@ class GridEngine {
             console.log(
                 `[${time}] 🔄 Восстановление сетки завершено: активных тейков = ${restoredTp}, ждущих лимиток = ${restoredEntry}`
             );
+            await this.healMissingTakeProfits(posMap);
         } catch (err) {
             playSound('ERROR');
             console.error(`[${time}] ❌ Сетевая ошибка при восстановлении сетки:`, err);
+        }
+    }
+    // Проверка и довыставление тейка, если вход сработал во время рестарта или обрыва WS
+    public async healMissingTakeProfits(
+        posMap?: Map<string, { dir: 1 | -1; avgPrice: number; size: number }>
+    ): Promise<void> {
+        const time = new Date().toLocaleTimeString('ru-RU');
+
+        // Если карту позиций не передали (вызов из WS reconnected) — запрашиваем через очередь
+        let currentPos = posMap;
+        if (!currentPos) {
+            const posRes = await enqueueBybit(() =>
+                bybitRest.getPositionInfo({ category: 'linear', settleCoin: 'USDT', limit: 200 })
+            );
+            if (posRes.retCode !== 0) return;
+
+            currentPos = new Map();
+            for (const p of posRes.result?.list ?? []) {
+                if (Number(p.size) > 0) {
+                    currentPos.set(this.normalizeSymbol(p.symbol), {
+                        dir: p.side === 'Buy' ? 1 : -1,
+                        avgPrice: Number(p.avgPrice),
+                        size: Number(p.size),
+                    });
+                }
+            }
+        }
+
+        for (const [symbol, pos] of currentPos.entries()) {
+            const grid = this.getOrCreateGrid(symbol);
+            const spec = await instruments.getSpec(symbol);
+
+            // Считаем суммарный объём уже стоящих на бирже тейков по этой монете
+            let coveredQty = 0;
+            const openLevels: number[] = [];
+            for (const tr of grid.tranches.values()) {
+                if (tr.isOpen) {
+                    coveredQty += Number(tr.qty);
+                    openLevels.push(tr.level);
+                }
+            }
+
+            const rawMissing = pos.size - coveredQty;
+            const missingQty = Math.floor(rawMissing / spec.qtyStep) * spec.qtyStep;
+
+            if (missingQty < spec.minOrderQty) continue;
+
+            console.log(
+                `[${time}] 🩹 [${symbol}] Обнаружен непокрытый объём: позиция=${pos.size}, в тейках=${coveredQty}, не хватает=${missingQty}`
+            );
+
+            // Ищем в истории сделок последнюю исполненную лимитку EG_L{N}_E_ через очередь
+            const execRes = await enqueueBybit(() =>
+                bybitRest.getExecutionList({
+                    category: 'linear',
+                    symbol,
+                    limit: 20,
+                })
+            );
+
+            const lastEntryExec = execRes.result?.list?.find(
+                (e) => (e.orderLinkId ?? '').startsWith('EG_L') && (e.orderLinkId ?? '').includes('_E_')
+            );
+
+            let targetLevel = 3;
+            let entryPrice = pos.avgPrice;
+
+            if (lastEntryExec) {
+                const parsedLvl = Number(lastEntryExec.orderLinkId.split('_')[1]?.replace('L', ''));
+                if (parsedLvl >= 3 && parsedLvl <= 8 && !openLevels.includes(parsedLvl)) {
+                    targetLevel = parsedLvl;
+                } else {
+                    const freeLvl = [3, 4, 5, 6, 7, 8].find((l) => !openLevels.includes(l));
+                    if (freeLvl) targetLevel = freeLvl;
+                }
+                entryPrice = Number(lastEntryExec.execPrice) || pos.avgPrice;
+            } else {
+                const freeLvl = [3, 4, 5, 6, 7, 8].find((l) => !openLevels.includes(l));
+                if (freeLvl) targetLevel = freeLvl;
+            }
+
+            // Определяем цену тейка: из актуальной сетки (Уровень N - 1) или безопасный отступ 1.5%
+            let rawTp = grid.levels[targetLevel - 2];
+            if (!rawTp || rawTp <= 0) {
+                rawTp = pos.dir === 1 ? entryPrice * 1.015 : entryPrice * 0.985;
+            }
+
+            const tpPriceStr = await instruments.formatPrice(symbol, rawTp);
+            const qtyStr = missingQty.toFixed(spec.qtyDecimals);
+            const tpSide = pos.dir === 1 ? 'Sell' : 'Buy';
+            const tpLinkId = `EG_L${targetLevel}_T_${Date.now().toString().slice(-6)}`;
+
+            const submitRes = await enqueueBybit(() =>
+                bybitRest.submitOrder({
+                    category: 'linear',
+                    symbol,
+                    side: tpSide,
+                    orderType: 'Limit',
+                    qty: qtyStr,
+                    price: tpPriceStr,
+                    timeInForce: 'GTC',
+                    reduceOnly: true,
+                    positionIdx: 0,
+                    orderLinkId: tpLinkId,
+                })
+            );
+
+            if (submitRes.retCode === 0) {
+                const tr = grid.tranches.get(targetLevel);
+                if (tr) {
+                    tr.isOpen = true;
+                    tr.entryPrice = entryPrice;
+                    tr.qty = qtyStr;
+                    tr.tpOrderLinkId = tpLinkId;
+                }
+                console.log(
+                    `[${time}] 🎯 [${symbol}] Восстановлен пропущенный тейк Ур.${targetLevel} (${qtyStr}) @ ${tpPriceStr}`
+                );
+            } else {
+                console.error(`[${time}] ❌ [${symbol}] Не удалось восстановить тейк: ${submitRes.retMsg}`);
+            }
         }
     }
     // Снимок состояния всех сеток для эндпоинта GET /grids

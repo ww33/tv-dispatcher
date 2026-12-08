@@ -44,6 +44,10 @@ export  function initBybitWs(): void {
     bybitWs.on('exception', (err) => {
         console.error('❌ Ошибка Bybit WebSocket:', err);
     });
+    bybitWs.on('reconnected', async ({ wsKey }) => {
+        console.log(`🔄 Bybit WebSocket переподключён (${wsKey}), проверяем пропущенные тейки...`);
+        await gridEngine.healMissingTakeProfits();
+    })
 }
 let apiQueue: Promise<unknown> = Promise.resolve();
 const API_DELAY_MS = 180; // ~5.5 запросов в секунду — комфортно для Bybit
