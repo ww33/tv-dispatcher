@@ -4,6 +4,7 @@ import { SymbolGridState, TrancheState, WebhookPayload } from './types';
 import { playSound } from './sound';
 import { closeMarket } from './closeMarket';
 import {console_log} from "./logger";
+import { closeLimit } from './closeLimit';
 
 const STEP_USDT = Number(process.env.GRID_STEP_USDT ?? 10);
 const ALLOWED_SYMBOLS = new Set(
@@ -343,31 +344,11 @@ class GridEngine {
         }
     }
 
-    // Полный сброс: отмена всех ордеров и закрытие остатка позиции по рынку
     public async resetAll(symbol: string, reason: string): Promise<void> {
         playSound('ERROR');
         console_log(`🛑 [${symbol}] RESET_ALL (${reason})`);
-        await enqueueBybit(() => bybitRest.cancelAllOrders({ category: 'linear', symbol }));
 
-        const posRes = await bybitRest.getPositionInfo({ category: 'linear', symbol });
-        const pos = posRes.result?.list?.find((p) => Number(p.size) > 0);
-        if (pos) {
-            const closeSide = pos.side === 'Buy' ? 'Sell' : 'Buy';
-
-            await enqueueBybit(() =>
-                bybitRest.submitOrder({
-                    category: 'linear',
-                    symbol,
-                    side: closeSide,
-                    orderType: 'Market',
-                    qty: pos.size,
-                    reduceOnly: true,
-                    positionIdx: 0,
-                })
-            );
-            console_log(`💥 [${symbol}] Позиция ${pos.size} закрыта по рынку`);
-        }
-
+        // Сбрасываем локальное состояние сетки в памяти сразу
         const grid = this.getOrCreateGrid(symbol);
         grid.activeEntry = null;
         for (const tr of grid.tranches.values()) {
@@ -375,7 +356,14 @@ class GridEngine {
             tr.entryPrice = 0;
             tr.tpOrderLinkId = '';
         }
+
+        // Запускаем закрытие лесенкой PostOnly-лимиток (с отменой ордеров и добиванием по рынку в конце)
+        // без await, чтобы сразу отдать HTTP 200 вебхуку TradingView
+        closeLimit.closeAllLimit(symbol).catch((err) => {
+            console.error(`❌ [${symbol}] Ошибка в цикле CloseLimit:`, err);
+        });
     }
+
 
     // Реакция на события приватного WebSocket Bybit (исполнение входа или тейка)
     public async handleOrderUpdate(ord: any): Promise<void> {
