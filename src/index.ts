@@ -83,6 +83,10 @@ app.get('/grids', (req: Request, res: Response) => {
                     : Math.abs(g.state) === 1
                         ? `СУШКА (${g.state})`
                         : `СБРОС (${g.state})`;
+            const stepText =
+                g.step > 0 && g.lastPrice > 0
+                    ? `${((g.step / g.lastPrice) * 100).toFixed(2)}%`
+                    : '—';
 
             return `
         <tr>
@@ -94,7 +98,7 @@ app.get('/grids', (req: Request, res: Response) => {
           <td class="${pnlClass}"><b>${pnlText}</b></td>
           <td>${openBadge}</td>
           <td>${entryText}</td>
-          <td>${g.step || '—'}</td>
+          <td>${stepText}</td>
           <td class="sl">${slPrice || '—'} <span class="muted">(${distToSl})</span></td>
         </tr>`;
         })

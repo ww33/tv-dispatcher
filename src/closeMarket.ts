@@ -19,7 +19,7 @@ export class CloseMarket {
         if (!level10Price || level10Price <= 0 || !step || step <= 0) return;
 
         // В лонге стоп на 1.5 шага ниже Уровня 10; в шорте — на 1.5 шага выше Уровня 10
-        const rawSl = dir === 1 ? level10Price - step * 1.5 : level10Price + step * 1.5;
+        const rawSl = dir === 1 ? level10Price - step * 3.0 : level10Price + step * 3.0;
         const prevSl = this.lastStops.get(symbol);
 
         // Зона нечувствительности: не двигаем стоп, если сдвиг меньше 20% от шага сетки
