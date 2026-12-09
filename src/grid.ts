@@ -3,6 +3,7 @@ import { instruments } from './instruments';
 import { SymbolGridState, TrancheState, WebhookPayload } from './types';
 import { playSound } from './sound';
 import { closeMarket } from './closeMarket';
+import {console_log} from "./logger";
 
 const STEP_USDT = Number(process.env.GRID_STEP_USDT ?? 10);
 const ALLOWED_SYMBOLS = new Set(
@@ -18,6 +19,13 @@ class GridEngine {
     private busySymbols = new Set<string>();
     private normalizeSymbol(raw: string): string {
         return raw.trim().toUpperCase().replace(/\.P$/i, '');
+    }
+    // Множитель объёма в зависимости от глубины отката:
+    // Ур. 2..5 -> 1.0x | Ур. 6..9 -> 1.5x | Ур. 10..13 -> 2.0x
+    private getZoneMultiplier(level: number): number {
+        if (level >= 10) return 2.0;
+        if (level >= 6) return 1.5;
+        return 1.0;
     }
 
     private isAllowed(symbol: string): boolean {
@@ -35,7 +43,7 @@ class GridEngine {
         let grid = this.grids.get(symbol);
         if (!grid) {
             const tranches = new Map<number, TrancheState>();
-            for (let lvl = 3; lvl <= 8; lvl++) {
+            for (let lvl = 2; lvl <= 13; lvl++) {
                 tranches.set(lvl, { level: lvl, isOpen: false, entryPrice: 0, qty: '0', tpOrderLinkId: '' });
             }
             grid = {
@@ -107,7 +115,7 @@ class GridEngine {
                 const level = Number(parts[1]?.replace('L', ''));
                 const kind = parts[2];
 
-                if (!level || (kind !== 'E' && kind !== 'T')) continue;
+                if (level < 2 || level > 13 || (kind !== 'E' && kind !== 'T')) continue;
 
                 const grid = this.getOrCreateGrid(sym);
                 this.configuredLeverage.add(sym);
@@ -137,7 +145,7 @@ class GridEngine {
                             symbol: ord.symbol,
                             orderLinkId: linkId,
                         });
-                        console.log(`[${time}] 🧹 [${sym}] Снят дублирующий ордер на вход: ${linkId}`);
+                        console_log(`[${time}] 🧹 [${sym}] Снят дублирующий ордер на вход: ${linkId}`);
                     } else {
                         grid.activeEntry = {
                             level,
@@ -150,7 +158,7 @@ class GridEngine {
                 }
             }
 
-            console.log(
+            (
                 `[${time}] 🔄 Восстановление сетки завершено: активных тейков = ${restoredTp}, ждущих лимиток = ${restoredEntry}`
             );
             await this.healMissingTakeProfits(posMap);
@@ -204,7 +212,7 @@ class GridEngine {
 
             if (missingQty < spec.minOrderQty) continue;
 
-            console.log(
+            console_log(
                 `[${time}] 🩹 [${symbol}] Обнаружен непокрытый объём: позиция=${pos.size}, в тейках=${coveredQty}, не хватает=${missingQty}`
             );
 
@@ -221,20 +229,20 @@ class GridEngine {
                 (e) => (e.orderLinkId ?? '').startsWith('EG_L') && (e.orderLinkId ?? '').includes('_E_')
             );
 
-            let targetLevel = 3;
+            let targetLevel = 2;
             let entryPrice = pos.avgPrice;
 
             if (lastEntryExec) {
                 const parsedLvl = Number(lastEntryExec.orderLinkId.split('_')[1]?.replace('L', ''));
-                if (parsedLvl >= 3 && parsedLvl <= 8 && !openLevels.includes(parsedLvl)) {
+                if (parsedLvl >= 2 && parsedLvl <= 13 && !openLevels.includes(parsedLvl)) {
                     targetLevel = parsedLvl;
                 } else {
-                    const freeLvl = [3, 4, 5, 6, 7, 8].find((l) => !openLevels.includes(l));
+                    const freeLvl = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].find((l) => !openLevels.includes(l));
                     if (freeLvl) targetLevel = freeLvl;
                 }
                 entryPrice = Number(lastEntryExec.execPrice) || pos.avgPrice;
             } else {
-                const freeLvl = [3, 4, 5, 6, 7, 8].find((l) => !openLevels.includes(l));
+                const freeLvl = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].find((l) => !openLevels.includes(l));
                 if (freeLvl) targetLevel = freeLvl;
             }
 
@@ -272,12 +280,12 @@ class GridEngine {
                     tr.qty = qtyStr;
                     tr.tpOrderLinkId = tpLinkId;
                 }
-                console.log(
+                console_log(
                     `[${time}] 🎯 [${symbol}] Восстановлен пропущенный тейк Ур.${targetLevel} (${qtyStr}) @ ${tpPriceStr}`
                 );
             } else if (submitRes.retMsg?.includes('truncated to zero')) {
                 // Весь объём позиции уже зарезервирован в закрывающих ордерах на бирже
-                console.log(`[${time}] ℹ️ [${symbol}] Весь объём позиции уже покрыт ордерами на бирже`);
+                console_log(`[${time}] ℹ️ [${symbol}] Весь объём позиции уже покрыт ордерами на бирже`);
             } else {
                 console.error(`[${time}] ❌ [${symbol}] Не удалось восстановить тейк: ${submitRes.retMsg}`);
             }
@@ -304,7 +312,7 @@ class GridEngine {
 
         const symbol = this.normalizeSymbol(data.symbol);
         if (!this.isAllowed(symbol)) {
-            console.log(`⛔ Тикер ${symbol} не в белом списке, игнорируем`);
+            console_log(`⛔ Тикер ${symbol} не в белом списке, игнорируем`);
             return;
         }
 
@@ -329,8 +337,8 @@ class GridEngine {
             grid.levels = data.levels;
 
             await this.reconcileEntryOrder(grid);
-            if (this.hasOpenTranches(grid) && grid.dir !== 0 && grid.levels.length >= 10) {
-                await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[9], grid.step);
+            if (this.hasOpenTranches(grid) && grid.dir !== 0 && grid.levels.length >= 15) {
+                await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[14], grid.step);
             }
         }
     }
@@ -338,7 +346,7 @@ class GridEngine {
     // Полный сброс: отмена всех ордеров и закрытие остатка позиции по рынку
     public async resetAll(symbol: string, reason: string): Promise<void> {
         playSound('ERROR');
-        console.log(`🛑 [${symbol}] RESET_ALL (${reason})`);
+        console_log(`🛑 [${symbol}] RESET_ALL (${reason})`);
         await enqueueBybit(() => bybitRest.cancelAllOrders({ category: 'linear', symbol }));
 
         const posRes = await bybitRest.getPositionInfo({ category: 'linear', symbol });
@@ -357,7 +365,7 @@ class GridEngine {
                     positionIdx: 0,
                 })
             );
-            console.log(`💥 [${symbol}] Позиция ${pos.size} закрыта по рынку`);
+            console_log(`💥 [${symbol}] Позиция ${pos.size} закрыта по рынку`);
         }
 
         const grid = this.getOrCreateGrid(symbol);
@@ -386,7 +394,7 @@ class GridEngine {
 
             if (kind === 'E') {
                 playSound('ENTRY');
-                console.log(`✅ [${symbol}] Вход Ур.${level} исполнен @ ${fillPrice} (qty=${fillQty})`);
+                console_log(`✅ [${symbol}] Вход Ур.${level} исполнен @ ${fillPrice} (qty=${fillQty})`);
                 grid.activeEntry = null;
                 grid.lastPrice = fillPrice;
 
@@ -417,9 +425,9 @@ class GridEngine {
                         tr.qty = fillQty;
                         tr.tpOrderLinkId = tpLinkId;
                     }
-                    console.log(`🎯 [${symbol}] Выставлен жёсткий тейк Ур.${level}->${level - 1} @ ${tpPriceStr}`);
-                    if (grid.dir !== 0 && grid.levels.length >= 10) {
-                        await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[9], grid.step);
+                    console_log(`🎯 [${symbol}] Выставлен жёсткий тейк Ур.${level}->${level - 1} @ ${tpPriceStr}`);
+                    if (this.hasOpenTranches(grid) && grid.dir !== 0 && grid.levels.length >= 15) {
+                        await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[14], grid.step);
                     }
                 }
 
@@ -427,7 +435,7 @@ class GridEngine {
                 await this.reconcileEntryOrder(grid);
             } else if (kind === 'T') {
                 playSound('TP');
-                console.log(`💰 [${symbol}] Тейк Ур.${level} исполнен @ ${fillPrice}`);
+                console_log(`💰 [${symbol}] Тейк Ур.${level} исполнен @ ${fillPrice}`);
                 grid.lastPrice = fillPrice;
                 const tr = grid.tranches.get(level);
                 if (tr) {
@@ -451,7 +459,7 @@ class GridEngine {
         if (this.busySymbols.has(grid.symbol)) return;
         this.busySymbols.add(grid.symbol);
         try {
-            if (!grid.canEnter || grid.dir === 0 || grid.levels.length < 10) {
+            if (!grid.canEnter || grid.dir === 0 || grid.levels.length < 15) {
                 if (grid.activeEntry) {
                     await enqueueBybit(() =>
                     bybitRest.cancelOrder({
@@ -460,7 +468,7 @@ class GridEngine {
                         orderLinkId: grid.activeEntry.orderLinkId,
                     }))
                     grid.activeEntry = null;
-                    console.log(`❌ [${grid.symbol}] Активная лимитка снята (режим Сушка/Стоп)`);
+                    console_log(`❌ [${grid.symbol}] Активная лимитка снята (режим Сушка/Стоп)`);
                 }
                 return;
             }
@@ -481,7 +489,7 @@ class GridEngine {
             // Ищем лучший свободный уровень 3..8 со стороны отката
             let targetLevel: number | null = null;
             let targetPrice = 0;
-            for (let lvl = 3; lvl <= 8; lvl++) {
+            for (let lvl = 2; lvl <= 13; lvl++) {
                 const tr = grid.tranches.get(lvl)!;
                 if (tr.isOpen) continue;
 
@@ -518,8 +526,15 @@ class GridEngine {
             if (targetLevel === null) return;
 
             await this.ensureLeverage(grid.symbol);
+
+            const zoneMult = this.getZoneMultiplier(targetLevel);
+            const stepBudgetUsdt = STEP_USDT * zoneMult;
             const priceStr = await instruments.formatPrice(grid.symbol, targetPrice);
-            const qtyStr = await instruments.calcQty(grid.symbol, STEP_USDT, Number(priceStr));
+            const qtyStr = await instruments.calcQty(grid.symbol, stepBudgetUsdt, Number(priceStr));
+
+            // const priceStr = await instruments.formatPrice(grid.symbol, targetPrice);
+            // const qtyStr = await instruments.calcQty(grid.symbol, STEP_USDT, Number(priceStr));
+
             const entrySide = grid.dir === 1 ? 'Buy' : 'Sell';
             const linkId = `EG_L${targetLevel}_E_${Date.now().toString().slice(-6)}`;
 
@@ -539,7 +554,7 @@ class GridEngine {
 
             if (res.retCode === 0) {
                 grid.activeEntry = { level: targetLevel, price: Number(priceStr), qty: qtyStr, orderLinkId: linkId };
-                console.log(`⏳ [${grid.symbol}] Лимитка Ур.${targetLevel} (${entrySide}) @ ${priceStr} (qty=${qtyStr})`);
+                console_log(`⏳ [${grid.symbol}] Лимитка [${zoneMult}x] Ур.${targetLevel} (${entrySide}) @ ${priceStr} (qty=${qtyStr})`);
             } else {
                 console.error(`❌ [${grid.symbol}] Ошибка выставления лимитки: ${res.retMsg}`);
             }

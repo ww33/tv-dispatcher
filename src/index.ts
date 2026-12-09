@@ -2,8 +2,8 @@ import 'dotenv/config'; // Загружаем .env до инициализаци
 import express, { Request, Response } from 'express';
 import { position } from './position';
 import { initBybitWs } from './bybit';
-import { instruments } from './instruments';
 import { gridEngine } from './grid';
+import {console_log} from "./logger";
 
 const app = express();
 const PORT = 3000;
@@ -17,7 +17,7 @@ app.use(express.text());
 // Проверка работы туннеля из браузера (GET)
 app.get(['/', '/webhook'], (req: Request, res: Response) => {
     const time = new Date().toLocaleTimeString('ru-RU');
-    console.log(`[${time}] 🌐 Проверка из браузера (${req.path})`);
+    console_log(`[${time}] 🌐 Проверка из браузера (${req.path})`);
     res.status(200).send(`✅ Туннель работает! Локальный сервер на связи (${time})`);
 });
 
@@ -34,7 +34,7 @@ app.get('/positions', (req: Request, res: Response) => {
 // Приём алертов от TradingView (POST)
 app.post('/webhook', async (req: Request, res: Response) => {
     const time = new Date().toLocaleTimeString('ru-RU');
-    //console.log(`\n[${time}] 📩 Получен алерт от TradingView:`);
+    //console_log(`\n[${time}] 📩 Получен алерт от TradingView:`);
     //console.dir(req.body, { depth: null, colors: true });
 
     //position.checkScore(req.body);
@@ -59,7 +59,7 @@ app.get('/grids', (req: Request, res: Response) => {
             const openLevels = g.tranches.filter((t) => t.isOpen).map((t) => `L${t.level}`);
             const openBadge =
                 openLevels.length > 0
-                    ? `<span class="badge open">${openLevels.length}/6 (${openLevels.join(', ')})</span>`
+                    ? `<span class="badge open">${openLevels.length}/12 (${openLevels.join(', ')})</span>`
                     : `<span class="muted">0/6</span>`;
 
             const pnl = pnlMap.get(g.symbol);
@@ -70,7 +70,7 @@ app.get('/grids', (req: Request, res: Response) => {
                 ? `<b>L${g.activeEntry.level}</b> @ ${g.activeEntry.price} <span class="muted">(${g.activeEntry.qty})</span>`
                 : `<span class="muted">—</span>`;
 
-            const slPrice = g.levels[9] ?? 0;
+            const slPrice = g.levels[14] ?? 0;
             const distToSl =
                 g.lastPrice > 0 && slPrice > 0
                     ? (((g.lastPrice - slPrice) / g.lastPrice) * 100 * (g.dir === 'LONG' ? 1 : -1)).toFixed(2) + '%'
@@ -148,16 +148,16 @@ app.get('/grids', (req: Request, res: Response) => {
 });
 
 app.listen(PORT, async () => {
-    console.log(`🚀 Сервер запущен на http://localhost:${PORT}`);
-    console.log(`📡 Жду вебхуки на эндпоинт /webhook`);
-    //console.log(`📊 Список позиций доступен на http://localhost:${PORT}/positions`);
-    console.log(`🕸 Состояние сеток доступно на http://localhost:${PORT}/grids`);
+    console_log(`🚀 Сервер запущен на http://localhost:${PORT}`);
+    console_log(`📡 Жду вебхуки на эндпоинт /webhook`);
+    //console_log(`📊 Список позиций доступен на http://localhost:${PORT}/positions`);
+    console_log(`🕸 Состояние сеток доступно на http://localhost:${PORT}/grids`);
     await gridEngine.restoreFromExchange();
     initBybitWs();
 
     position.update()
     // Внутри app.listen(...) временно для теста:
-    //instruments.formatPrice('1000PEPEUSDT', 0.002854321).then((p) => console.log('Тест цены PEPE:', p));
-    //instruments.calcQty('1000PEPEUSDT', 50, 0.0036).then((q) => console.log('Тест лота PEPE на $50:', q));
+    //instruments.formatPrice('1000PEPEUSDT', 0.002854321).then((p) => console_log('Тест цены PEPE:', p));
+    //instruments.calcQty('1000PEPEUSDT', 50, 0.0036).then((q) => console_log('Тест лота PEPE на $50:', q));
 
 });

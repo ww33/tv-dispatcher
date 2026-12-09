@@ -1,5 +1,7 @@
 import { RestClientV5, WebsocketClient } from 'bybit-api';
 import { gridEngine } from './grid';
+import {console_log} from "./logger";
+
 
 const apiKey = process.env.BYBIT_API_KEY ?? '';
 const apiSecret = process.env.BYBIT_API_SECRET ?? '';
@@ -25,7 +27,7 @@ export  function initBybitWs(): void {
     bybitWs.subscribeV5(['order', 'execution'], 'linear');
 
     bybitWs.on('open', ({ wsKey }) => {
-        console.log(`🔌 Bybit WebSocket подключён (${wsKey})`);
+        console_log(`🔌 Bybit WebSocket подключён (${wsKey})`);
     });
 
     bybitWs.on('update', async (msg) => {
@@ -45,7 +47,7 @@ export  function initBybitWs(): void {
         console.error('❌ Ошибка Bybit WebSocket:', err);
     });
     bybitWs.on('reconnected', async ({ wsKey }) => {
-        console.log(`🔄 Bybit WebSocket переподключён (${wsKey}), проверяем пропущенные тейки...`);
+        console_log(`🔄 Bybit WebSocket переподключён (${wsKey}), проверяем пропущенные тейки...`);
         await gridEngine.healMissingTakeProfits();
     })
 }

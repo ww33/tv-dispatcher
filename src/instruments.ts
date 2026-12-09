@@ -1,4 +1,5 @@
 import { bybitRest } from './bybit';
+import {console_log} from "./logger";
 
 export interface InstrumentSpec {
     symbol: string;
@@ -50,7 +51,7 @@ class InstrumentCache {
         };
 
         this.cache.set(cleanSymbol, spec);
-        console.log(
+        console_log(
             `📏 Спецификация ${cleanSymbol}: tickSize=${tickStr}, qtyStep=${stepStr}, minQty=${spec.minOrderQty}, minNotional=${spec.minNotionalValue}$`
         );
         return spec;

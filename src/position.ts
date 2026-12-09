@@ -1,5 +1,6 @@
 import { Table } from 'console-table-printer';
 import { bybitRest } from './bybit';
+import {console_log} from "./logger";
 
 export interface TrackedPosition {
     ticker: string;
@@ -38,7 +39,7 @@ class PositionManager {
         const time = new Date().toLocaleTimeString('ru-RU');
 
         if (this.positions.length === 0) {
-            console.log(`[${time}] 📭 Открытых позиций нет`);
+            console_log(`[${time}] 📭 Открытых позиций нет`);
             return;
         }
 
@@ -108,10 +109,10 @@ class PositionManager {
 
         if (existing) {
             existing.score = newScore;
-            console.log(`🎯 Обновлён score для ${ticker} (${existing.side}): ${existing.score}`);
+            console_log(`🎯 Обновлён score для ${ticker} (${existing.side}): ${existing.score}`);
             this.printTable('Обновление Score');
         } else {
-            console.log(`ℹ️ Алерт по ${ticker} (score: ${newScore}) проигнорирован — позиция не открыта`);
+            console_log(`ℹ️ Алерт по ${ticker} (score: ${newScore}) проигнорирован — позиция не открыта`);
         }
     }
 
@@ -123,7 +124,7 @@ class PositionManager {
         const msUntilNextMinute = (180 - now.getSeconds()) * 1000 - now.getMilliseconds();
         const secondsLeft = Math.ceil(msUntilNextMinute / 1000);
 
-        console.log(`⏳ До обновления позиций ${secondsLeft} секунд`);
+        console_log(`⏳ До обновления позиций ${secondsLeft} секунд`);
 
         setTimeout(() => {
             this.syncWithExchange();
@@ -162,7 +163,7 @@ class PositionManager {
                 const localKey = `${localPos.ticker}_${localPos.side}`;
 
                 if (!remoteKeys.has(localKey)) {
-                    console.log(`[${time}] 🗑️ ${localPos.ticker} (${localPos.side}): позиция не существует на бирже`);
+                    console_log(`[${time}] 🗑️ ${localPos.ticker} (${localPos.side}): позиция не существует на бирже`);
                     this.positions.splice(i, 1);
                 }
             }

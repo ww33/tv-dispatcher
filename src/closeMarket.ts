@@ -1,5 +1,6 @@
 import { bybitRest, enqueueBybit } from './bybit';
 import { instruments } from './instruments';
+import {console_log} from "./logger";
 
 export class CloseMarket {
     // Запоминаем последний установленный стоп по каждой монете, чтобы не спамить API
@@ -46,7 +47,7 @@ export class CloseMarket {
 
         if (res.retCode === 0) {
             this.lastStops.set(symbol, formattedSlNum);
-            console.log(`🛡️ [${symbol}] Страховочный стоп (MarkPrice) установлен @ ${slPriceStr}`);
+            console_log(`🛡️ [${symbol}] Страховочный стоп (MarkPrice) установлен @ ${slPriceStr}`);
         } else if (res.retCode === 34040) {
             // Код 34040: такой стоп уже стоит на бирже
             this.lastStops.set(symbol, formattedSlNum);
@@ -94,7 +95,7 @@ export class CloseMarket {
 
         if (res.retCode === 0) {
             this.clearStopCache(symbol);
-            console.log(`💥 [${symbol}] Позиция ${pos.size} закрыта по рынку`);
+            console_log(`💥 [${symbol}] Позиция ${pos.size} закрыта по рынку`);
             return true;
         } else {
             console.error(`❌ [${symbol}] Ошибка рыночного закрытия (${res.retCode}): ${res.retMsg}`);
