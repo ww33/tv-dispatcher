@@ -6,7 +6,7 @@ import { gridEngine } from './grid';
 import {console_log} from "./logger";
 
 const app = express();
-const PORT = 3000;
+const PORT = 80;
 
 app.use(express.json());
 app.use(express.text());
