@@ -60,7 +60,7 @@ app.get('/grids', (req: Request, res: Response) => {
             const openBadge =
                 openLevels.length > 0
                     ? `<span class="badge open">${openLevels.length}/12 (${openLevels.join(', ')})</span>`
-                    : `<span class="muted">0/6</span>`;
+                    : `<span class="muted">12</span>`;
 
             const pnl = pnlMap.get(g.symbol);
             const pnlClass = pnl === undefined ? 'muted' : pnl > 0 ? 'long' : pnl < 0 ? 'short' : 'muted';
@@ -140,7 +140,7 @@ app.get('/grids', (req: Request, res: Response) => {
         <th>Открыто ступеней</th>
         <th>Ждущая лимитка</th>
         <th>Шаг сетки</th>
-        <th>Уровень 10 (Стоп)</th>
+        <th>Уровень 15 (Стоп)</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>

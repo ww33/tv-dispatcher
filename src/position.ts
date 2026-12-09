@@ -163,7 +163,7 @@ class PositionManager {
                 const localKey = `${localPos.ticker}_${localPos.side}`;
 
                 if (!remoteKeys.has(localKey)) {
-                    console_log(`[${time}] 🗑️ ${localPos.ticker} (${localPos.side}): позиция не существует на бирже`);
+                    //console_log(`[${time}] 🗑️ ${localPos.ticker} (${localPos.side}): позиция закрыта в 0 (ожидаем вход)`);
                     this.positions.splice(i, 1);
                 }
             }
