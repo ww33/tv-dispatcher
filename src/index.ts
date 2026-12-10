@@ -11,7 +11,15 @@ const PORT = 80;
 app.use(express.json());
 app.use(express.text());
 
-//position.update();
+const API_SECRET_KEY = process.env.API_SECRET_KEY ?? '';
+
+app.use((req: Request, res: Response, next) => {
+    if (API_SECRET_KEY && req.query.key !== API_SECRET_KEY) {
+        res.status(403).send('⛔ Доступ запрещён');
+        return;
+    }
+    next();
+});
 
 
 // Проверка работы туннеля из браузера (GET)
@@ -32,14 +40,20 @@ app.get('/positions', (req: Request, res: Response) => {
 });
 
 // Приём алертов от TradingView (POST)
-app.post('/webhook', async (req: Request, res: Response) => {
-    const time = new Date().toLocaleTimeString('ru-RU');
-    //console_log(`\n[${time}] 📩 Получен алерт от TradingView:`);
-    //console.dir(req.body, { depth: null, colors: true });
+// app.post('/webhook', async (req: Request, res: Response) => {
+//     console_log(`📩 Вебхук: ${req.body?.event} | ${req.body?.symbol} | can_enter=${req.body?.can_enter}`);
+//     await gridEngine.handleWebhook(req.body);
+//     res.status(200).send('OK');
+// });
+app.post('/webhook', (req: Request, res: Response) => {
+    //console_log(`📩 Вебхук: ${req.body?.event} | ${req.body?.symbol} | can_enter=${req.body?.can_enter}`);
 
-    //position.checkScore(req.body);
-    await gridEngine.handleWebhook(req.body);
+    // Отвечаем TradingView сразу за 1 мс, чтобы не ловить таймауты на туннелях и очереди Bybit
     res.status(200).send('OK');
+
+    gridEngine.handleWebhook(req.body).catch((err) => {
+        console.error('❌ Ошибка обработки вебхука:', err);
+    });
 });
 app.get('/grids', (req: Request, res: Response) => {
     const grids = gridEngine.getAllGrids();
@@ -127,7 +141,7 @@ app.get('/grids', (req: Request, res: Response) => {
 </head>
 <body>
   <h2>🕸 Elastic Grid Monitor (${grids.length} активных сеток)</h2>
-  <div class="meta">Обновлено: <b>${updatedAt}</b> · Автообновление каждые 10 сек · <a href="/grids?format=json" style="color:#38bdf8">JSON</a></div>
+  <div class="meta">Обновлено: <b>${updatedAt}</b> · Автообновление каждые 10 сек · <a href="/grids?format=json&key=${encodeURIComponent(API_SECRET_KEY)}" style="color:#38bdf8">JSON</a>
   <table>
     <thead>
       <tr>

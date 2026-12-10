@@ -413,7 +413,7 @@ class GridEngine {
                         tr.qty = fillQty;
                         tr.tpOrderLinkId = tpLinkId;
                     }
-                    console_log(`🎯 [${symbol}] Выставлен жёсткий тейк Ур.${level}->${level - 1} @ ${tpPriceStr}`);
+                    console_log(`🎯 [${symbol}] Выставлен тейк Ур.${level}->${level - 1} @ ${tpPriceStr}`);
                     if (this.hasOpenTranches(grid) && grid.dir !== 0 && grid.levels.length >= 15) {
                         await closeMarket.setEmergencyStop(symbol, grid.dir, grid.levels[14], grid.step);
                     }
@@ -456,7 +456,7 @@ class GridEngine {
                         orderLinkId: grid.activeEntry.orderLinkId,
                     }))
                     grid.activeEntry = null;
-                    console_log(`❌ [${grid.symbol}] Активная лимитка снята (режим Сушка/Стоп)`);
+                    //console_log(`❌ [${grid.symbol}] Активная лимитка снята (режим Сушка/Стоп)`);
                 }
                 return;
             }
