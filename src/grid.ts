@@ -7,6 +7,8 @@ import {console_log} from "./logger";
 import { closeLimit } from './closeLimit';
 
 const STEP_USDT = Number(process.env.GRID_STEP_USDT ?? 10);
+const LEVERAGE = String(process.env.LEVERAGE ?? '1');
+
 const ALLOWED_SYMBOLS = new Set(
     (process.env.ALLOWED_SYMBOLS ?? '')
         .split(',')
@@ -64,16 +66,30 @@ class GridEngine {
     }
 
     // Устанавливаем плечо 1x один раз при первом обращении к монете
+    // private async ensureLeverage(symbol: string): Promise<void> {
+    //     if (this.configuredLeverage.has(symbol)) return;
+    //     await bybitRest.setLeverage({
+    //         category: 'linear',
+    //         symbol,
+    //         buyLeverage: '1',
+    //         sellLeverage: '1',
+    //     });
+    //     this.configuredLeverage.add(symbol);
+    // }
+    // Устанавливаем плечо из .env один раз при первом обращении к монете
     private async ensureLeverage(symbol: string): Promise<void> {
         if (this.configuredLeverage.has(symbol)) return;
-        await bybitRest.setLeverage({
-            category: 'linear',
-            symbol,
-            buyLeverage: '1',
-            sellLeverage: '1',
-        });
+        await enqueueBybit(() =>
+            bybitRest.setLeverage({
+                category: 'linear',
+                symbol,
+                buyLeverage: LEVERAGE,
+                sellLeverage: LEVERAGE,
+            })
+        );
         this.configuredLeverage.add(symbol);
     }
+
     // Восстановление открытых ступеней и ждущих лимиток с биржи после перезапуска сервера
     public async restoreFromExchange(): Promise<void> {
         const time = new Date().toLocaleTimeString('ru-RU');
