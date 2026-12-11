@@ -7,6 +7,7 @@ export interface SyncGridPayload {
     step: number;
     close: number;
     levels: number[]; // Индекс 0 = Уровень 1 ... Индекс 9 = Уровень 10
+    weight?: number;
 }
 
 export interface ResetAllPayload {
@@ -43,4 +44,5 @@ export interface SymbolGridState {
     levels: number[];
     tranches: Map<number, TrancheState>;
     activeEntry: ActiveEntryOrder | null;
+    weight: number;
 }

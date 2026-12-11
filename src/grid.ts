@@ -54,6 +54,7 @@ class GridEngine {
                 dir: 0,
                 state: 0,
                 canEnter: false,
+                weight: 1,
                 step: 0,
                 lastPrice: 0,
                 levels: [],
@@ -315,6 +316,7 @@ class GridEngine {
             dir: g.dir === 1 ? 'LONG' : g.dir === -1 ? 'SHORT' : 'NONE',
             state: g.state,
             canEnter: g.canEnter,
+            weight: g.weight,
             step: g.step,
             lastPrice: g.lastPrice,
             activeEntry: g.activeEntry,
@@ -352,6 +354,8 @@ class GridEngine {
             grid.step = data.step;
             grid.lastPrice = data.close;
             grid.levels = data.levels;
+            const rawWeight = Number(data.weight);
+            grid.weight = rawWeight === 2 || rawWeight === 3 ? rawWeight : 1;
 
             await this.reconcileEntryOrder(grid);
             if (this.hasOpenTranches(grid) && grid.dir !== 0 && grid.levels.length >= 15) {
@@ -532,9 +536,10 @@ class GridEngine {
             await this.ensureLeverage(grid.symbol);
 
             const zoneMult = this.getZoneMultiplier(targetLevel);
-            const stepBudgetUsdt = STEP_USDT * zoneMult;
+            const stepBudgetUsdt = STEP_USDT * grid.weight * zoneMult;
             const priceStr = await instruments.formatPrice(grid.symbol, targetPrice);
             const qtyStr = await instruments.calcQty(grid.symbol, stepBudgetUsdt, Number(priceStr));
+
 
             // const priceStr = await instruments.formatPrice(grid.symbol, targetPrice);
             // const qtyStr = await instruments.calcQty(grid.symbol, STEP_USDT, Number(priceStr));
@@ -558,7 +563,7 @@ class GridEngine {
 
             if (res.retCode === 0) {
                 grid.activeEntry = { level: targetLevel, price: Number(priceStr), qty: qtyStr, orderLinkId: linkId };
-                console_log(`⏳ [${grid.symbol}] Лимитка [${zoneMult}x] Ур.${targetLevel} (${entrySide}) @ ${priceStr} (qty=${qtyStr})`);
+                console_log(`⏳ [${grid.symbol}] Лимитка [${grid.weight}💰 | ${zoneMult}x] Ур.${targetLevel} (${entrySide}) @ ${priceStr} (qty=${qtyStr})`);
             } else {
                 console.error(`❌ [${grid.symbol}] Ошибка выставления лимитки: ${res.retMsg}`);
             }

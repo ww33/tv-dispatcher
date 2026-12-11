@@ -101,10 +101,12 @@ app.get('/grids', (req: Request, res: Response) => {
                 g.step > 0 && g.lastPrice > 0
                     ? `${((g.step / g.lastPrice) * 100).toFixed(2)}%`
                     : '—';
+            const weightBadge = g.weight > 1 ? ` <span>${'💰'.repeat(g.weight)}</span>` : '';
+
 
             return `
         <tr>
-          <td><b>${g.symbol}</b></td>
+          <td><b>${g.symbol}</b>${weightBadge}</td>
           <td class="${dirClass}">${g.dir}</td>
           <td>${modeText}</td>
           <td>${g.canEnter ? '✅' : '⏸'}</td>
